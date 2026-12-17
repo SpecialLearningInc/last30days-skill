@@ -2418,7 +2418,7 @@ def transcription_providers(config: dict[str, Any]) -> list[tuple[str, str]]:
 
 def is_bluesky_keyless_enabled(config: dict[str, Any]) -> bool:
     """Keyless public AppView search is on unless LAST30DAYS_BLUESKY_KEYLESS=false."""
-    raw = config.get('LAST30DAYS_BLUESKY_KEYLESS')
+    raw = config.get('LAST30DAYS_BLUESKY_KEYLESS') or os.environ.get('LAST30DAYS_BLUESKY_KEYLESS')
     if raw is None:
         return True
     return _truthy(raw)

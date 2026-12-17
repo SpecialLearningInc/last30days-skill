@@ -1135,7 +1135,7 @@ class TestHigh221And222McpManifestConfig:
         assert user_config["bsky_handle"]["sensitive"] is False
         assert user_config["bsky_handle"]["required"] is False
         assert user_config["bsky_app_password"]["sensitive"] is True
-        assert env.is_bluesky_available({}) is True
+        assert env.is_bluesky_available({"LAST30DAYS_BLUESKY_KEYLESS": "true"}) is True
         assert env.is_bluesky_available({"LAST30DAYS_BLUESKY_KEYLESS": "false"}) is False
         assert env.is_bluesky_available({
             "LAST30DAYS_BLUESKY_KEYLESS": "false",

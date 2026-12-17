@@ -156,7 +156,9 @@ class TestSearchBlueskyAuth(unittest.TestCase):
         mock_request.return_value = {
             "posts": [{"uri": "at://did/app.bsky.feed.post/abc", "author": {"handle": "u1"}, "record": {"text": "hi"}}]
         }
-        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={})
+        result = bluesky.search_bluesky(
+            "test", "2026-01-01", "2026-03-09", config={"LAST30DAYS_BLUESKY_KEYLESS": "true"}
+        )
         self.assertEqual(len(result["posts"]), 1)
         self.assertEqual(mock_request.call_count, 1)
         call = mock_request.call_args_list[0]
@@ -167,7 +169,7 @@ class TestSearchBlueskyAuth(unittest.TestCase):
     def test_keyless_401_returns_credential_hint(self, mock_request):
         from lib.http import HTTPError
         mock_request.side_effect = HTTPError("HTTP 401: Unauthorized", 401, "")
-        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={})
+        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={"LAST30DAYS_BLUESKY_KEYLESS": "true"})
         self.assertEqual(result["posts"], [])
         self.assertIn("BSKY_HANDLE", result["error"])
 
@@ -179,7 +181,8 @@ class TestSearchBlueskyAuth(unittest.TestCase):
             {"posts": [{"uri": "at://did/app.bsky.feed.post/abc", "author": {"handle": "u1"}, "record": {"text": "BCBA CEU"}}]},
         ]
         result = bluesky.search_bluesky(
-            "BCBA CEU continuing education", "2026-01-01", "2026-03-09", config={}
+            "BCBA CEU continuing education", "2026-01-01", "2026-03-09",
+            config={"LAST30DAYS_BLUESKY_KEYLESS": "true"},
         )
         self.assertEqual(len(result["posts"]), 1)
         queries = [call.args[1].split("q=")[1].split("&")[0] for call in mock_request.call_args_list]

@@ -54,6 +54,8 @@ def _isolate_environment(monkeypatch, home):
         "LOCALAPPDATA": home / "AppData" / "Local",
         "PASSWORD_STORE_DIR": home / ".password-store",
         "LAST30DAYS_CONFIG_DIR": config_dir,
+        # Keep offline tests off the live api.bsky.app AppView; Bluesky tests opt in.
+        "LAST30DAYS_BLUESKY_KEYLESS": "false",
     }.items():
         monkeypatch.setenv(name, str(value))
 

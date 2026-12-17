@@ -399,7 +399,7 @@ class TestRequestShape:
         get_mock.return_value = _v2([])
         result = x_api.search_x(DUMMY_TOKEN, "one two three four five six seven eight", FROM, TO, depth="quick")
         assert result == {"items": []}
-        assert get_mock.call_count == x_api.MAX_RELAXATION_ATTEMPTS
+        assert get_mock.call_count == 5  # 8, 7, 6, 2, 1 word prefixes
 
         get_mock.reset_mock()
         get_mock.side_effect = [_http_error(401, body='{"title":"Unauthorized"}')]
@@ -413,10 +413,11 @@ class TestRequestShape:
         result = x_api.search_x(DUMMY_TOKEN, long_topic, FROM, TO, depth="quick")
         assert result == {"items": []}
         queries = [_params(c)["query"] for c in get_mock.call_args_list]
-        assert len(queries) == x_api.MAX_RELAXATION_ATTEMPTS
+        assert len(queries) == 5  # bounded by the 5-prefix fast-jump ladder
         assert len(set(queries)) == len(queries)
         assert all(len(q) <= x_api.MAX_QUERY_CHARS for q in queries)
         assert len(queries[0].split()) > len(queries[1].split()) > len(queries[2].split())
+        assert len(queries[-1].split()) == 1
 
     def test_unsearchable_recent_window_stops_without_relaxation(self, get_mock, fixed_now):
         get_mock.side_effect = [
