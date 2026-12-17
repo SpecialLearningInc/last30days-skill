@@ -1184,7 +1184,13 @@ def _telegram_record(config):
 
 def _bluesky_record(config):
     if env.is_bluesky_available(config):
-        return _record(status=health.OK, requires="BSKY_HANDLE + BSKY_APP_PASSWORD")
+        if config.get("BSKY_HANDLE") and config.get("BSKY_APP_PASSWORD"):
+            return _record(status=health.OK, requires="BSKY_HANDLE + BSKY_APP_PASSWORD")
+        return _record(
+            status=health.OK,
+            requires="optional: keyless api.bsky.app search active",
+            note="keyless public AppView active; set BSKY_HANDLE + BSKY_APP_PASSWORD to authenticate",
+        )
     return _record(
         status="unconfigured",
         requires="BSKY_HANDLE + BSKY_APP_PASSWORD",

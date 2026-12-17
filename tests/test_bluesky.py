@@ -146,15 +146,44 @@ class TestSearchBlueskyAuth(unittest.TestCase):
     def tearDown(self):
         bluesky._reset_session_cache()
 
-    def test_no_config_returns_error(self):
-        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09")
+    def test_keyless_disabled_returns_error(self):
+        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={"LAST30DAYS_BLUESKY_KEYLESS": "false"})
         self.assertEqual(result["posts"], [])
         self.assertIn("not configured", result["error"])
 
-    def test_empty_config_returns_error(self):
+    @patch("lib.bluesky.http.request")
+    def test_keyless_search_sends_no_bearer(self, mock_request):
+        mock_request.return_value = {
+            "posts": [{"uri": "at://did/app.bsky.feed.post/abc", "author": {"handle": "u1"}, "record": {"text": "hi"}}]
+        }
+        result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={})
+        self.assertEqual(len(result["posts"]), 1)
+        self.assertEqual(mock_request.call_count, 1)
+        call = mock_request.call_args_list[0]
+        self.assertIn("api.bsky.app", call.args[1])
+        self.assertNotIn("headers", call.kwargs)
+
+    @patch("lib.bluesky.http.request")
+    def test_keyless_401_returns_credential_hint(self, mock_request):
+        from lib.http import HTTPError
+        mock_request.side_effect = HTTPError("HTTP 401: Unauthorized", 401, "")
         result = bluesky.search_bluesky("test", "2026-01-01", "2026-03-09", config={})
         self.assertEqual(result["posts"], [])
-        self.assertIn("not configured", result["error"])
+        self.assertIn("BSKY_HANDLE", result["error"])
+
+    @patch("lib.bluesky.http.request")
+    def test_keyless_long_query_relaxes_to_matching_prefix(self, mock_request):
+        mock_request.side_effect = [
+            {"posts": []},
+            {"posts": []},
+            {"posts": [{"uri": "at://did/app.bsky.feed.post/abc", "author": {"handle": "u1"}, "record": {"text": "BCBA CEU"}}]},
+        ]
+        result = bluesky.search_bluesky(
+            "BCBA CEU continuing education", "2026-01-01", "2026-03-09", config={}
+        )
+        self.assertEqual(len(result["posts"]), 1)
+        queries = [call.args[1].split("q=")[1].split("&")[0] for call in mock_request.call_args_list]
+        self.assertEqual(queries, ["bcba+ceu+continuing+education", "bcba+ceu+continuing", "bcba+ceu"])
 
     @patch("lib.bluesky.http.request")
     def test_auth_failure_returns_specific_error(self, mock_request):

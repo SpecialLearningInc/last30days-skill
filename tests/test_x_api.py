@@ -397,7 +397,7 @@ class TestRequestShape:
 
     def test_relaxation_capped_at_max_attempts_and_stops_on_error(self, get_mock, fixed_now):
         get_mock.return_value = _v2([])
-        result = x_api.search_x(DUMMY_TOKEN, "one two three four five", FROM, TO, depth="quick")
+        result = x_api.search_x(DUMMY_TOKEN, "one two three four five six seven eight", FROM, TO, depth="quick")
         assert result == {"items": []}
         assert get_mock.call_count == x_api.MAX_RELAXATION_ATTEMPTS
 

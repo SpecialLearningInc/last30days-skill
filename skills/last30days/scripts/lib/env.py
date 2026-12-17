@@ -2416,12 +2416,24 @@ def transcription_providers(config: dict[str, Any]) -> list[tuple[str, str]]:
     return providers
 
 
+def is_bluesky_keyless_enabled(config: dict[str, Any]) -> bool:
+    """Keyless public AppView search is on unless LAST30DAYS_BLUESKY_KEYLESS=false."""
+    raw = config.get('LAST30DAYS_BLUESKY_KEYLESS')
+    if raw is None:
+        return True
+    return _truthy(raw)
+
+
 def is_bluesky_available(config: dict[str, Any]) -> bool:
     """Check if Bluesky source is available.
 
-    Requires BSKY_HANDLE and BSKY_APP_PASSWORD (app password from bsky.app/settings).
+    Works keyless against the canonical AppView (``api.bsky.app``) out of the box.
+    BSKY_HANDLE + BSKY_APP_PASSWORD upgrade search to an authenticated session.
     """
-    return bool(config.get('BSKY_HANDLE') and config.get('BSKY_APP_PASSWORD'))
+    return bool(
+        is_bluesky_keyless_enabled(config)
+        or (config.get('BSKY_HANDLE') and config.get('BSKY_APP_PASSWORD'))
+    )
 
 
 def is_truthsocial_available(config: dict[str, Any]) -> bool:

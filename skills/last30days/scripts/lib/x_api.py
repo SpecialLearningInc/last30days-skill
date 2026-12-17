@@ -376,16 +376,24 @@ def build_query(topic: str) -> str:
     return _fit(_topic_tokens(topic), _compile)
 
 
-MAX_RELAXATION_ATTEMPTS = 3
+MAX_RELAXATION_ATTEMPTS = 8
 
 
 def _relaxations(
     tokens: List[str],
     max_attempts: int = MAX_RELAXATION_ATTEMPTS,
 ) -> List[List[str]]:
-    """Yield progressively shorter token prefixes down to 1 token, bounded by max_attempts."""
+    """Yield shorter token prefixes down to 1 token, bounded by max_attempts.
+
+    For 5+ word questions, step down twice then jump to the 2- and 1-token
+    cores so each attempt does not spend another full-archive + recent pair.
+    """
     if not tokens or max_attempts < 1:
         return []
+    if len(tokens) >= 5:
+        ends = [len(tokens), len(tokens) - 1, len(tokens) - 2, 2, 1]
+        seen: set[int] = set()
+        return [tokens[:e] for e in ends if e >= 1 and not (e in seen or seen.add(e))][:max_attempts]
     candidates: List[List[str]] = []
     end = len(tokens)
     while end >= 1 and len(candidates) < max_attempts:

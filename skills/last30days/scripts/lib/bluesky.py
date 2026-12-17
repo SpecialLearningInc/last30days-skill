@@ -1,15 +1,15 @@
-"""Bluesky search via AT Protocol (requires app password).
+"""Bluesky search via AT Protocol (keyless by default, optional app password).
 
 Uses bsky.social for auth and api.bsky.app for post search (the canonical
-authenticated AppView). The previous default `public.api.bsky.app` is the
-unauthenticated public mirror, which BunnyCDN now blocks for searchPosts
-regardless of auth header (verified 2026-05-04). Override the search host
-via BSKY_SEARCH_HOST env var if Bluesky migrates infrastructure again.
+AppView, which also serves unauthenticated searchPosts). The previous default
+`public.api.bsky.app` is the unauthenticated public mirror, which BunnyCDN now
+blocks for searchPosts regardless of auth header (verified 2026-05-04).
+Override the search host via BSKY_SEARCH_HOST env var if Bluesky migrates
+infrastructure again.
 
-Requires BSKY_HANDLE and BSKY_APP_PASSWORD env vars. App passwords are
-19-char xxxx-xxxx-xxxx-xxxx; generate at bsky.app/settings/app-passwords.
-The createSession endpoint accepts main-account passwords too, but they're
-bad hygiene (no scope, can't revoke individually).
+Keyless search runs out of the box (disable with LAST30DAYS_BLUESKY_KEYLESS=false).
+Set BSKY_HANDLE and BSKY_APP_PASSWORD (19-char xxxx-xxxx-xxxx-xxxx app password
+from bsky.app/settings/app-passwords) to authenticate via createSession.
 """
 
 import hashlib
@@ -614,10 +614,13 @@ def search_bluesky(
         Dict with 'posts' list from AT Protocol response.
     """
     config = config or {}
+    from .env import is_bluesky_keyless_enabled
     handle = config.get("BSKY_HANDLE", "")
     app_password = config.get("BSKY_APP_PASSWORD", "")
+    has_credentials = bool(handle and app_password)
+    keyless = is_bluesky_keyless_enabled(config)
 
-    if not handle or not app_password:
+    if not has_credentials and not keyless:
         return {"posts": [], "error": "Bluesky credentials not configured"}
 
     # One-shot hygiene warning if BSKY_APP_PASSWORD is not in app-password
@@ -626,7 +629,7 @@ def search_bluesky(
     # individually, and rotating them breaks every service that holds them.
     # We warn but do not gate, matching the project's detect-don't-block
     # philosophy elsewhere.
-    if not _validate_app_password_format(app_password):
+    if has_credentials and not _validate_app_password_format(app_password):
         _log(
             "BSKY_APP_PASSWORD does not look like an app password "
             "(expected xxxx-xxxx-xxxx-xxxx, 19 chars). It may be a main "
@@ -652,7 +655,7 @@ def search_bluesky(
     redirect_guard = _bsky_search_redirect_guard(search_host)
     url = f"{search_base_url}?{urlencode(params)}"
 
-    def _search_with_token(token: Optional[str]) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    def _search_with_token(token: Optional[str], query_url: str = url) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
         req_kwargs: Dict[str, Any] = {
             "timeout": 30,
             "redirect_guard": redirect_guard,
@@ -668,13 +671,18 @@ def search_bluesky(
         if not trusted_host:
             req_kwargs["public_only"] = True
         try:
-            response = http.request("GET", url, **req_kwargs)
+            response = http.request("GET", query_url, **req_kwargs)
             return response, None
         except http.HTTPError as e:
             safe_err = auth_safety.scrub_secrets(str(e), (token, clean_token, app_password))
             _log(f"Search failed: {safe_err}")
             if e.status_code == 401:
                 if token is None:
+                    if not has_credentials:
+                        return None, (
+                            f"Bluesky keyless search rejected by {search_host!r} (401); "
+                            "set BSKY_HANDLE and BSKY_APP_PASSWORD for authenticated search"
+                        )
                     return None, (
                         f"Bluesky search host {search_host!r} rejected unauthenticated search (401); "
                         "bsky.social Bearer tokens are only sent to *.bsky.app / *.bsky.social hosts"
@@ -689,9 +697,12 @@ def search_bluesky(
             return None, f"Bluesky search failed: {type(e).__name__}: {safe_err}"
 
     used_token: Optional[str] = None
-    if not trusted_host:
-        # Never exfiltrate a live bsky.social session JWT to an arbitrary third-party host.
-        _log(f"Withholding bsky.social Bearer token from non-Bluesky search host {search_host!r}")
+    if not trusted_host or not has_credentials:
+        if has_credentials and not trusted_host:
+            # Never exfiltrate a live bsky.social session JWT to an arbitrary third-party host.
+            _log(f"Withholding bsky.social Bearer token from non-Bluesky search host {search_host!r}")
+        else:
+            _log(f"Searching {search_host} keyless (no BSKY_HANDLE/BSKY_APP_PASSWORD)")
         response, error_msg = _search_with_token(None)
     else:
         token, create_err, _create_status = _create_session(handle, app_password)
@@ -728,6 +739,28 @@ def search_bluesky(
         return {"posts": [], "error": "Bluesky search failed (unknown error)"}
 
     posts = response.get("posts", [])
+    if not posts:
+        # AppView searchPosts treats long multi-word strings as a near-exact
+        # phrase. Relax trailing words down to 2 tokens so buyer questions
+        # like "BCBA continuing education ethics requirements" still find
+        # "BCBA continuing education" / "BCBA CEU" instead of returning zero.
+        # When the lead word is an acronym (BCBA, RBT, ABA), 1 token is still
+        # a precise subject filter, so allow relaxing all the way to it.
+        words = core_topic.split()
+        lead = words[0] if words else ""
+        min_tokens = 1 if (lead.isupper() or (lead.isalpha() and len(lead) <= 5)) else 2
+        for end in range(len(words) - 1, min_tokens - 1, -1):
+            relaxed = " ".join(words[:end])
+            relaxed_url = f"{search_base_url}?{urlencode({**params, 'q': relaxed})}"
+            _log(f"no posts; loosening query ({relaxed})")
+            relaxed_resp, relaxed_err = _search_with_token(used_token, relaxed_url)
+            if relaxed_err or relaxed_resp is None:
+                break
+            posts = relaxed_resp.get("posts", [])
+            if posts:
+                response = relaxed_resp
+                break
+
     _log(f"Found {len(posts)} posts")
     return response
 
